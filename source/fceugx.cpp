@@ -20,6 +20,7 @@
 #include "savemode.h"
 #include "fceusupport.h"
 #include "menu/menu.h"
+#include <unistd.h>
 #include "preferences.h"
 #include "fileop.h"
 #include "filebrowser.h"
@@ -138,6 +139,15 @@ int main(int, char *[])
 			EmuSettings.saveDevice = DEVICE_USB;
 			EmuSettings.loadDevice = DEVICE_USB;
 		}
+#ifdef HW_RVL
+		// Started by a loader (WiiFlow) with a ROM: saves go to the USB drive, wherever the ROM is,
+		// kept with the console's other saves. The loader checked the drive is there; give it a
+		// moment to answer, then make the save folders, as fopen doesn't.
+		EmuSettings.saveDevice = DEVICE_USB;
+		for(int i = 0; i < 12 && !ChangeInterface(DEVICE_USB, SILENT); i++)
+			usleep(250000);
+		CreateMissingDirectories();
+#endif
 		SavePrefs();
 
 		EmuSettings.autoloadGame = AutoloadGame(argv[1], argv[2]);
