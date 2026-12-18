@@ -41,6 +41,10 @@
 
 #if defined(HW_RVL) || defined(HW_DOL)
 #include "drivers/ogc/videofilters.h"
+
+// raised when the default button mappings change: a settings.xml from before gets the new defaults
+// where it still has the old ones (oldDefaultMaps)
+#define CONTROLLER_DEFAULTS_VERSION 1
 #endif
 
 struct SEmuSettings EmuSettings;
@@ -244,9 +248,7 @@ preparePrefsData ()
 	createXMLSection("Controller", "Controller Settings");
 
 	createXMLSetting("controller", "Controller", toStr(EmuSettings.controller));
-	createXMLSetting("turboModeEnabled", "Turbo Mode Enabled", BtoStr(EmuSettings.turboModeEnabled));
-	createXMLSetting("turboModeButton", "Turbo Mode Button", toStr(EmuSettings.turboModeButton));
-	createXMLSetting("gamepadMenuToggle", "Gamepad Menu Toggle", toStr(EmuSettings.gamepadMenuToggle));
+	createXMLSetting("controllerDefaults", "Controller Defaults", toStr(CONTROLLER_DEFAULTS_VERSION));
 
 	createXMLControllers();
 
@@ -334,7 +336,28 @@ static void loadXMLController(uint32_t controller[], const char * name)
 	}
 }
 
-static void loadXMLControllers()
+
+// The defaults before the current ones, for the mappings that changed. A settings.xml saved
+// before them (no controllerDefaults) still holds them where nobody changed anything: those
+// get the new defaults; a mapping changed by hand is kept as it is.
+static const struct OldDefaultMap { int ctrl; uint32_t hw; uint32_t map[MAXJP]; } oldDefaultMaps[] = {
+	{ CTRL_PAD, INPUT_HW_CLASSIC, { INPUT_BTN_Y, INPUT_BTN_B, INPUT_BTN_X, INPUT_BTN_A, INPUT_BTN_MINUS, INPUT_BTN_PLUS, INPUT_BTN_UP, INPUT_BTN_DOWN, INPUT_BTN_LEFT, INPUT_BTN_RIGHT, INPUT_TRIGGER_L } },
+	{ CTRL_PAD, INPUT_HW_NUNCHUK, { INPUT_TRIGGER_L, INPUT_TRIGGER_ZL, 0, 0, INPUT_BTN_MINUS, INPUT_BTN_PLUS, INPUT_BTN_UP, INPUT_BTN_DOWN, INPUT_BTN_LEFT, INPUT_BTN_RIGHT, INPUT_BTN_A } },
+};
+
+// Loads a saved mapping over controller (the current default), unless it is the old default untouched
+static void loadXMLControllerKeepingNewDefault(uint32_t controller[], const char * name, const uint32_t * oldDefault)
+{
+	uint32_t saved[MAXJP];
+	memcpy(saved, controller, sizeof(saved));
+	loadXMLController(saved, name);
+	if(oldDefault && memcmp(saved, oldDefault, sizeof(saved)) == 0)
+		return; // the old default as it was: the new one stays
+	memcpy(controller, saved, sizeof(saved));
+}
+
+// migrate: the file is from before the current defaults
+static void loadXMLControllers(bool migrate)
 {
 	char name[48];
 	char description[96];
@@ -345,7 +368,12 @@ static void loadXMLControllers()
 		{
 			if(!ctrlMapName(name, sizeof(name), description, sizeof(description), kind, hw))
 				continue;
-			loadXMLController(btnmap[kind.ctrl][hw], name);
+			const uint32_t * oldDefault = NULL;
+			if(migrate)
+				for(const OldDefaultMap & o : oldDefaultMaps)
+					if(o.ctrl == kind.ctrl && o.hw == hw)
+						oldDefault = o.map;
+			loadXMLControllerKeepingNewDefault(btnmap[kind.ctrl][hw], name, oldDefault);
 		}
 	}
 }
@@ -432,11 +460,11 @@ decodePrefsData ()
 
 	loadXMLSetting(&EmuSettings.controller, "controller");
 	loadXMLSetting(&EmuSettings.crosshair, "crosshair");
-	loadXMLSetting(&EmuSettings.turboModeEnabled, "turboModeEnabled");
-	loadXMLSetting(&EmuSettings.turboModeButton, "turboModeButton");
-	loadXMLSetting(&EmuSettings.gamepadMenuToggle, "gamepadMenuToggle");
-
-	loadXMLControllers();
+	// Saved button mappings. From before the current defaults (no controllerDefaults), the ones
+	// still at the old defaults get the new ones; mappings changed by hand are kept
+	int controllerDefaults = 0;
+	loadXMLSetting(&controllerDefaults, "controllerDefaults");
+	loadXMLControllers(controllerDefaults < CONTROLLER_DEFAULTS_VERSION);
 
 	mxmlDelete(xml);
 	return true;
@@ -621,7 +649,7 @@ void DefaultSettings()
 	sprintf (EmuSettings.coverFolder, "%s/%s", APPFOLDER, loadFolder[LOADFOLDER_COVERS].name); // Path to cover files
 	sprintf (EmuSettings.artworkFolder, "%s/%s", APPFOLDER, loadFolder[LOADFOLDER_ARTWORK].name); // Path to artwork files
 	EmuSettings.saveMode = SAVEMODE_SNAPSHOT;
-	EmuSettings.turboModeEnabled = true;
+	EmuSettings.turboModeEnabled = false; // Turbo Mode (fast-forward) is gone
 	EmuSettings.turboModeButton = 0; // Default is Right Analog Stick (0)
 	EmuSettings.gamepadMenuToggle = GAMEPAD_MENU_TOGGLE_DEFAULT;
 }

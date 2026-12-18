@@ -398,8 +398,10 @@ MappingView::MappingView(int ctrl, int hw) :
 	GuiTextButton& general = ui.button(Tr("General Mappings")).size(180, 44).fontSize(20).style(MenuBarButtonStyle()).litTextColor(MenuPaletteCurrent().text)
 		.onFocus([this]{ status = "Turbo mode and the menu toggle"; });
 	generalBtn = &general;
+	// the General Mappings page (Turbo Mode and the menu toggle) is gone: no speed-up, one way into the menu
+	general.setVisible(false);
 	GuiLayout& footer = ui.row().size(sw, MENU_BAR_BOTTOM_H).pad(margin, 0).gap(14).align(LAYOUT_ALIGN::CENTRE)
-		.add(back).add(general);
+		.add(back);
 
 	add(body, GuiItem().at(LAYOUT_ALIGN::START, LAYOUT_ALIGN::START));
 	add(header, GuiItem().at(LAYOUT_ALIGN::START, LAYOUT_ALIGN::START));

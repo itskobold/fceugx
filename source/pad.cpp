@@ -20,6 +20,7 @@
 #include "drivers/Platform.h"
 #include "drivers/VideoDriver.h"
 #include "drivers/EmulatorVideoDriver.h"
+#include "gcmenucombo.h"
 
 #define ANALOG_SENSITIVITY 30
 #define RAPID_A 		256
@@ -91,13 +92,15 @@ void ResetControls(int consoleCtrl, int hardwareProfile)
 	}
 
 	/*** Classic Controller Padmap ***/
+	// NES B / A on b / a, where Nintendo's own Classic Controller games put them (a DS4: cross / circle);
+	// turbo B / A on y / x
 	if(consoleCtrl == -1 || (consoleCtrl == CTRL_PAD && hardwareProfile == INPUT_HW_CLASSIC))
 	{
 		i=0;
-		btnmap[CTRL_PAD][INPUT_HW_CLASSIC][i++] = INPUT_BTN_Y;
 		btnmap[CTRL_PAD][INPUT_HW_CLASSIC][i++] = INPUT_BTN_B;
-		btnmap[CTRL_PAD][INPUT_HW_CLASSIC][i++] = INPUT_BTN_X;
 		btnmap[CTRL_PAD][INPUT_HW_CLASSIC][i++] = INPUT_BTN_A;
+		btnmap[CTRL_PAD][INPUT_HW_CLASSIC][i++] = INPUT_BTN_Y;
+		btnmap[CTRL_PAD][INPUT_HW_CLASSIC][i++] = INPUT_BTN_X;
 		btnmap[CTRL_PAD][INPUT_HW_CLASSIC][i++] = INPUT_BTN_MINUS;
 		btnmap[CTRL_PAD][INPUT_HW_CLASSIC][i++] = INPUT_BTN_PLUS;
 		btnmap[CTRL_PAD][INPUT_HW_CLASSIC][i++] = INPUT_BTN_UP;
@@ -142,20 +145,21 @@ void ResetControls(int consoleCtrl, int hardwareProfile)
 	}
 
 	/*** Nunchuk + Wiimote Padmap ***/
+	// B / A on the Remote's B / A, turbo B / A on Z / C, coin / disk on 1
 	if(consoleCtrl == -1 || (consoleCtrl == CTRL_PAD && hardwareProfile == INPUT_HW_NUNCHUK))
 	{
 		i=0;
-		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_TRIGGER_L;  // Nunchuk C mapped to L
-		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_TRIGGER_ZL; // Nunchuk Z mapped to ZL
-		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = 0;
-		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = 0;
+		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_BTN_B;
+		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_BTN_A;
+		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_TRIGGER_ZL; // Nunchuk Z
+		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_TRIGGER_L;  // Nunchuk C
 		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_BTN_MINUS;
 		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_BTN_PLUS;
 		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_BTN_UP;
 		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_BTN_DOWN;
 		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_BTN_LEFT;
 		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_BTN_RIGHT;
-		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_BTN_A;
+		btnmap[CTRL_PAD][INPUT_HW_NUNCHUK][i++] = INPUT_BTN_1;
 	}
 
 	/*** Zapper : GC controller button mapping ***/
@@ -279,6 +283,16 @@ static void UpdateCursorPosition(int chan)
 
 extern int rapidAlternator;
 
+// hold Start + Z on a GameCube pad for the menu; what the game sees of the pad's buttons this frame
+static GcMenuCombo gcMenuCombo[4];
+static uint32_t gcHeld[4];
+
+// the buttons the game sees from one kind of controller
+static inline uint32_t HeldFor(const InputPadData& pad, unsigned short chan, uint32_t hw)
+{
+	return hw == INPUT_HW_GAMECUBE ? gcHeld[chan] : pad.hw_buttons_h[hw];
+}
+
 static unsigned char DecodeJoy(unsigned short chan)
 {
 	if (!controller[chan]) return 0;
@@ -305,7 +319,7 @@ static unsigned char DecodeJoy(unsigned short chan)
 		for (uint32_t hw = 0; hw < INPUT_HW_MAX; hw++)
 		{
 			if (!pad.hw_connected[hw]) continue;
-			uint32_t hw_held = pad.hw_buttons_h[hw];
+			uint32_t hw_held = HeldFor(pad, chan, hw);
 
 			if (hw_held & btnmap[CTRL_ZAPPER][hw][0]) {
 				myzappers[z][2] |= 2; // Shoot
@@ -342,7 +356,7 @@ static unsigned char DecodeJoy(unsigned short chan)
 		for (uint32_t hw = 0; hw < INPUT_HW_MAX; hw++)
 		{
 			if (!pad.hw_connected[hw]) continue;
-			if (pad.hw_buttons_h[hw] & btnmap[CTRL_PAD][hw][i]) {
+			if (HeldFor(pad, chan, hw) & btnmap[CTRL_PAD][hw][i]) {
 				button_pressed = true;
 				break;
 			}
@@ -371,80 +385,25 @@ static unsigned char DecodeJoy(unsigned short chan)
 	return J;
 }
 
+// The menu: Home (Wii Remote, Classic Controller; PS on a DS4), or Start + Z held for 1 s on a GameCube
+// pad. Nothing else opens it, and no button speeds the game up (Turbo Mode is gone; turbo A / B stay).
 bool isMenuRequested()
 {
+	bool menu = false;
 	for(int i=0; i<4; i++)
 	{
+		gcHeld[i] = 0;
 		if (!controller[i]) continue;
 		const InputPadData& pad = controller[i]->getPadData();
 
-		bool rightStickLeft = (pad.substickX < -0.55f);
-		bool homePressed = (pad.buttons_h & INPUT_BTN_HOME);
-
-		bool lPlusRPlusStart = (pad.buttons_h & INPUT_TRIGGER_L) &&
-							   (pad.buttons_h & INPUT_TRIGGER_R) &&
-							   (pad.buttons_h & INPUT_BTN_PLUS);
-
-		bool oneTwoPlus = (pad.buttons_h & INPUT_BTN_1) &&
-						  (pad.buttons_h & INPUT_BTN_2) &&
-						  (pad.buttons_h & INPUT_BTN_PLUS);
-
-		if (EmuSettings.gamepadMenuToggle == GAMEPAD_MENU_TOGGLE_HOME_RIGHTSTICK)
-		{
-			if (rightStickLeft || homePressed) return true;
-		}
-		else if (EmuSettings.gamepadMenuToggle == GAMEPAD_MENU_TOGGLE_LRSTART_12PLUS)
-		{
-			if (lPlusRPlusStart || oneTwoPlus) return true;
-		}
-		else // All toggle options enabled
-		{
-			if (rightStickLeft || homePressed || lPlusRPlusStart || oneTwoPlus) return true;
-		}
+		if (pad.buttons_h & INPUT_BTN_HOME)
+			menu = true;
+		if (pad.hw_connected[INPUT_HW_GAMECUBE])
+			gcHeld[i] = gcMenuCombo[i].filter(pad.hw_buttons_h[INPUT_HW_GAMECUBE], INPUT_BTN_PLUS, INPUT_TRIGGER_ZR, &menu);
+		else
+			gcMenuCombo[i].reset();
 	}
-	return false;
-}
-
-bool IsTurboModeInputPressed()
-{
-	if (!controller[0]) return false;
-	const InputPadData& pad = controller[0]->getPadData();
-
-	switch(EmuSettings.turboModeButton)
-	{
-		case TURBO_BUTTON_RSTICK:
-			return (pad.substickX > 0.55f);
-		case TURBO_BUTTON_A:
-			return (pad.buttons_h & INPUT_BTN_A);
-		case TURBO_BUTTON_B:
-			return (pad.buttons_h & INPUT_BTN_B);
-		case TURBO_BUTTON_X:
-			return (pad.buttons_h & INPUT_BTN_X);
-		case TURBO_BUTTON_Y:
-			return (pad.buttons_h & INPUT_BTN_Y);
-		case TURBO_BUTTON_L:
-			return (pad.buttons_h & INPUT_TRIGGER_L);
-		case TURBO_BUTTON_R:
-			return (pad.buttons_h & INPUT_TRIGGER_R);
-		case TURBO_BUTTON_ZL:
-			return (pad.buttons_h & INPUT_TRIGGER_ZL);
-		case TURBO_BUTTON_ZR:
-			return (pad.buttons_h & INPUT_TRIGGER_ZR);
-		case TURBO_BUTTON_Z: // GC Z (reported as ZR by the generic mapping)
-			return (pad.buttons_h & INPUT_TRIGGER_ZR);
-		case TURBO_BUTTON_C: // Nunchuk C (reported as L by the generic mapping)
-			return (pad.buttons_h & INPUT_TRIGGER_L);
-		case TURBO_BUTTON_1:
-			return (pad.buttons_h & INPUT_BTN_1);
-		case TURBO_BUTTON_2:
-			return (pad.buttons_h & INPUT_BTN_2);
-		case TURBO_BUTTON_PLUS:
-			return (pad.buttons_h & INPUT_BTN_PLUS);
-		case TURBO_BUTTON_MINUS:
-			return (pad.buttons_h & INPUT_BTN_MINUS);
-		default:
-			return false;
-	}
+	return menu;
 }
 
 void GetJoy()
@@ -455,12 +414,7 @@ void GetJoy()
 
 	platform->getInput()->update();
 
-	// Turbo mode
-	// RIGHT on c-stick and on classic ctrlr right joystick
-	if (EmuSettings.turboModeEnabled)
-	{
-		turbomode = IsTurboModeInputPressed();
-	}
+	turbomode = 0;
 	// request to go back to menu
 	if(isMenuRequested())
 		appRequest = AppRequest::MENU; // go to the menu
