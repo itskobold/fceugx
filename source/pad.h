@@ -23,5 +23,7 @@ void SetControllers();
 void ResetControls(int cc = -1, int wc = -1);
 void GetJoy();
 bool isMenuRequested();
+// A game's mappings from WiiFlow (wfctl.h), for this session: true if it gave any
+bool LoadGameControls(int argc, char *argv[]);
 
 #endif

@@ -21,6 +21,7 @@
 #include "drivers/VideoDriver.h"
 #include "drivers/EmulatorVideoDriver.h"
 #include "gcmenucombo.h"
+#include "wfctl_tantric.h"
 
 #define ANALOG_SENSITIVITY 30
 #define RAPID_A 		256
@@ -293,6 +294,15 @@ static inline uint32_t HeldFor(const InputPadData& pad, unsigned short chan, uin
 	return hw == INPUT_HW_GAMECUBE ? gcHeld[chan] : pad.hw_buttons_h[hw];
 }
 
+// the NES buttons, in nespadmap's order, by WiiFlow's names (its controls_maps.cpp)
+static const char *const nesInputs[MAXJP] = {
+	"b", "a", "turbo_b", "turbo_a", "select", "start", "up", "down", "left", "right", "coin" };
+
+bool LoadGameControls(int argc, char *argv[])
+{
+	return GameControlsLoad(argc, argv, nesInputs, MAXJP);
+}
+
 static unsigned char DecodeJoy(unsigned short chan)
 {
 	if (!controller[chan]) return 0;
@@ -352,11 +362,12 @@ static unsigned char DecodeJoy(unsigned short chan)
 	{
 		bool button_pressed = false;
 
-		// Check if ANY connected hardware is triggering this specific NES mapping
+		// Check if ANY connected hardware is triggering this specific NES mapping (WiiFlow's
+		// mapping for this game, if it gave one for the hardware)
 		for (uint32_t hw = 0; hw < INPUT_HW_MAX; hw++)
 		{
-			if (!pad.hw_connected[hw]) continue;
-			if (HeldFor(pad, chan, hw) & btnmap[CTRL_PAD][hw][i]) {
+			if (!pad.hw_connected[hw] || GameSkipHw(pad, hw)) continue;
+			if (GameControlHeld(GameHeld(pad, hw, HeldFor(pad, chan, hw)), hw, i, btnmap[CTRL_PAD][hw][i])) {
 				button_pressed = true;
 				break;
 			}
