@@ -151,7 +151,6 @@ int main(int, char *[])
 #endif
 		SavePrefs();
 
-		LoadGameControls(argc, argv);// WiiFlow's mappings for this game, if it passed them
 		EmuSettings.autoloadGame = AutoloadGame(argv[1], argv[2]);
 		autoboot = EmuSettings.autoloadGame;
 	}

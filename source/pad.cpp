@@ -21,7 +21,6 @@
 #include "drivers/VideoDriver.h"
 #include "drivers/EmulatorVideoDriver.h"
 #include "gcmenucombo.h"
-#include "wfctl_tantric.h"
 
 #define ANALOG_SENSITIVITY 30
 #define RAPID_A 		256
@@ -294,13 +293,18 @@ static inline uint32_t HeldFor(const InputPadData& pad, unsigned short chan, uin
 	return hw == INPUT_HW_GAMECUBE ? gcHeld[chan] : pad.hw_buttons_h[hw];
 }
 
-// the NES buttons, in nespadmap's order, by WiiFlow's names (its controls_maps.cpp)
-static const char *const nesInputs[MAXJP] = {
-	"b", "a", "turbo_b", "turbo_a", "select", "start", "up", "down", "left", "right", "coin" };
-
-bool LoadGameControls(int argc, char *argv[])
+// A Wii Remote with a Nunchuk is one controller: read the Remote's buttons with the Nunchuk
+// mapping and skip the Remote's own (sideways) mapping while a Nunchuk is plugged in.
+static inline uint32_t HeldWithRemote(const InputPadData& pad, uint32_t hw, uint32_t held)
 {
-	return GameControlsLoad(argc, argv, nesInputs, MAXJP);
+	if (hw == INPUT_HW_NUNCHUK)
+		held |= pad.hw_buttons_h[INPUT_HW_WIIMOTE];
+	return held;
+}
+
+static inline bool SkipSidewaysHw(const InputPadData& pad, uint32_t hw)
+{
+	return hw == INPUT_HW_WIIMOTE && pad.hw_connected[INPUT_HW_NUNCHUK];
 }
 
 static unsigned char DecodeJoy(unsigned short chan)
@@ -362,12 +366,11 @@ static unsigned char DecodeJoy(unsigned short chan)
 	{
 		bool button_pressed = false;
 
-		// Check if ANY connected hardware is triggering this specific NES mapping (WiiFlow's
-		// mapping for this game, if it gave one for the hardware)
+		// Check if ANY connected hardware is triggering this specific NES mapping
 		for (uint32_t hw = 0; hw < INPUT_HW_MAX; hw++)
 		{
-			if (!pad.hw_connected[hw] || GameSkipHw(pad, hw)) continue;
-			if (GameControlHeld(GameHeld(pad, hw, HeldFor(pad, chan, hw)), hw, i, btnmap[CTRL_PAD][hw][i])) {
+			if (!pad.hw_connected[hw] || SkipSidewaysHw(pad, hw)) continue;
+			if (HeldWithRemote(pad, hw, HeldFor(pad, chan, hw)) & btnmap[CTRL_PAD][hw][i]) {
 				button_pressed = true;
 				break;
 			}
