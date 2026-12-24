@@ -18,6 +18,7 @@ void FixInvalidSettings();
 void DefaultSettings();
 void ApplySettings();
 bool LoadPrefs();
+void SetSavesUser(int argc, char *argv[]);
 void CreateMissingDirectories();
 
 // Folder that holds settings.xml (false if not known yet). Files that belong next

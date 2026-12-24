@@ -128,6 +128,7 @@ int main(int, char *[])
 
 #ifdef HW_RVL
 	if(argc > 2 && argv[1] != nullptr && argv[2] != nullptr) {
+		SetSavesUser(argc, argv);// whose saves (WiiFlow)
 		LoadPrefs();
 		if(strncmp(argv[1], "sd", 2) == 0)
 		{

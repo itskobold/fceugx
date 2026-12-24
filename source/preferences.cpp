@@ -24,6 +24,7 @@
 #endif
 
 #include "fceugx.h"
+#include "wfctl.h"
 #include "filelist.h"
 #include "button_mapping.h"
 #include "drivers/safestr.h"
@@ -1009,11 +1010,35 @@ void RemapUsbPathIfNeeded(char * path, size_t pathSize)
 	// file that doesn't exist.
 }
 
+// WiiFlow's users each have their own saves, in "WIIFLOW PROFILES/<user>". settings.xml is shared:
+// its save and cheat folders there (whoever's they were when it was saved) become those of the user
+// who is playing, or the Guest's when it wasn't WiiFlow that started this.
+static char savesRoot[WFSAVES_MAX] = WFSAVES_DEFAULT;
+
+void SetSavesUser(int argc, char *argv[])
+{
+	snprintf(savesRoot, sizeof(savesRoot), "%s", wfctl_saves_root(argc, argv));
+}
+
+static void UseSavesUser(char * path, size_t pathSize)
+{
+	char * dir = strstr(path, WFSAVES_PROFILES + 1);// with a device before it, or not
+	if(!dir || (dir != path && dir[-1] != '/'))
+		return;
+	const char * rest = strchr(dir + strlen(WFSAVES_PROFILES + 1), '/');
+	char newPath[MAXPATHLEN];
+	int len = snprintf(newPath, sizeof(newPath), "%.*s%s%s", (int)(dir - path), path, savesRoot + 1, rest ? rest : "");
+	if(len > 0 && (size_t)len < pathSize && len < (int)sizeof(newPath))
+		CopyString(path, pathSize, newPath);
+}
+
 //! Applies RemapUsbPathIfNeeded() to every stored path that can point at
 //! removable storage. Called once, right after a settings.xml is
 //! successfully loaded.
 static void RemapUsbPathsIfNeeded()
 {
+	UseSavesUser(EmuSettings.saveFolder, sizeof(EmuSettings.saveFolder));
+	UseSavesUser(EmuSettings.cheatFolder, sizeof(EmuSettings.cheatFolder));
 	RemapUsbPathIfNeeded(EmuSettings.loadFolder, sizeof(EmuSettings.loadFolder));
 	RemapUsbPathIfNeeded(EmuSettings.lastFileLoaded, sizeof(EmuSettings.lastFileLoaded));
 	RemapUsbPathIfNeeded(EmuSettings.saveFolder, sizeof(EmuSettings.saveFolder));
